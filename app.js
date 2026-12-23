@@ -22,7 +22,10 @@
     mute: ic('<path d="M6 18h8l11-9v30l-11-9H6z" fill="currentColor"/><path d="M32 18l11 12M43 18L32 30"/>', 'ln'),
     full: ic('<path d="M7 18V7h11M30 7h11v11M41 30v11H30M18 41H7V30"/>', 'ln'),
   };
-  window.APP = { $, el, esc, shuffle, TEL, TELI, KRASAS, ava, SYM, home };
+  const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+  const BALVAS = [1000000, 250000, 100000];                                  // 1., 2. un 3. vieta, eiro
+  const eur = (n) => num(n) + '\u00a0€';
+  window.APP = { $, el, esc, shuffle, TEL, TELI, KRASAS, ava, SYM, num, BALVAS, eur, home };
 
   const load = (src) => new Promise((ok, no) => { if ($(`script[data-f="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = `${src}?${V}`; s.dataset.f = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(src)); }; document.head.append(s); });
   const role = (r) => { document.documentElement.dataset.role = r; };

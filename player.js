@@ -1,7 +1,6 @@
 // Telefona ekrāns: vārds, varonis, četras pogas un rezultāts
 (() => {
-  const { $, esc, SYM, ava, TEL, TELI } = window.APP;
-  const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+  const { $, esc, SYM, ava, TEL, TELI, num, BALVAS, eur } = window.APP;
   const mem = { get: (k) => { try { return JSON.parse(localStorage.getItem('kze.' + k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('kze.' + k, JSON.stringify(v)); } catch {} } };
   const app = () => $('#app');
   const buzz = (p) => { try { navigator.vibrate?.(p); } catch {} };
@@ -83,7 +82,7 @@
     if (m.ph === 'lobby') {
       if (!P.in) return screen('wait', `${ava(P.a)}<h1>Pievienojos…</h1>`);
       if (was === 'lobby' && $('.pball')) { $('.phere').textContent = here(m); return; }
-      screen('lob', `<div class="big">${ava(P.a)}</div><h1>${esc(P.n)}, tu esi iekšā!</h1><p>Skaties uz lielo ekrānu, drīz sāksim. <span class="phere">${here(m)}</span></p><button class="btn pball">Met sniega piku!</button>`);
+      screen('lob', `<div class="big">${ava(P.a)}</div><h1>${esc(P.n)}, tu esi iekšā!</h1><p>Skaties uz lielo ekrānu, drīz sāksim. <span class="phere">${here(m)}</span></p><p class="tag">Galvenā balva <b class="eur">${eur(BALVAS[0])}</b></p><button class="btn pball">Met sniega piku!</button>`);
       return balls();
     }
     if (m.ph === 'get') { buzz(40); return screen('pget', `<p class="tag">${m.qi + 1}. jautājums no ${m.n}</p><h1>${esc(m.q)}</h1><p>${esc(m.th || '')}</p><div class="load" style="--d:${m.left}ms"><i></i></div>`); }
@@ -99,7 +98,8 @@
       if (!r) return screen('wait', '<h1>Spēle beigusies</h1><p>Pievienojies nākamajai!</p>');
       const show = () => {
         const [, , s, rank, , right] = r, aw = m.aw?.filter((x) => x[0] === P.id) || [];
-        screen('fin ' + (rank <= 3 ? 'top' + rank : ''), `<div class="big">${ava(P.a)}</div><h1>${rank === 1 ? 'Tu uzvarēji!' : `Tu esi ${rank}. vietā`}</h1><p class="gain">${num(s)}</p><p>Pareizi ${right} no ${m.n}. Spēlēja ${m.np}.</p>${aw.map((x) => `<p class="tag">${esc(x[1])}</p>`).join('')}<button class="btn pball">Met sniega piku!</button>`);
+        screen('fin ' + (rank <= 3 ? 'top' + rank : ''), `<div class="big">${ava(P.a)}</div><h1>${rank === 1 ? 'Tu uzvarēji!' : `Tu esi ${rank}. vietā`}</h1>${rank <= 3 ? `<div class="cheque"><small>Ziemassvētku vecīša banka</small><b>${eur(BALVAS[rank - 1])}</b><span>Saņem ${esc(P.n)}</span></div>` : ''}
+          <p class="gain">${num(s)}<small> punkti</small></p><p>Pareizi ${right} no ${m.n}. Spēlēja ${m.np}.</p>${aw.length ? `<div class="aws">${aw.map((x) => `<p class="tag">${esc(x[1])}</p>`).join('')}</div>` : ''}<button class="btn pball">Met sniega piku!</button>`);
         balls(); if (rank <= 3) buzz([80, 60, 80, 60, 200]);
       };
       if (was === 'end' || was === '') return show();

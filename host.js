@@ -1,23 +1,39 @@
 // Vadītāja ekrāns: tas ir spēles „serveris”. Tur glabājas spēlētāji, punkti un spēles gaita.
 (() => {
-  const { $, el, esc, SYM, ava, shuffle, TEL, KRASAS } = window.APP;
+  const { $, el, esc, SYM, ava, shuffle, TEL, KRASAS, num, BALVAS, eur } = window.APP;
   const SAVE = 'kze.vaditajs';
   const data = () => (window.KZE_Q ||= JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(window.KZE_DATI), (c) => c.charCodeAt(0)))));
-  const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
   const vsk = (n, one, many) => (n % 10 === 1 && n % 100 !== 11 ? one : many);
   let H = null, room = null, app, timers = [], raf = 0, wake = null, lastSend = 0, sendT = 0, closeT = 0, beatT = 0, tickT = 0;
 
+  const total = () => data().packs.reduce((n, p) => n + p.q.length, 0);
   const PACKS = () => [
     { id: 'labakie', n: '10 labākie ar bildēm', m: 'azis', q: data().best },
-    { id: 'mikslis', n: 'Mikslis: 20 no visa', m: 'duelants', q: null },
+    { id: 'mikslis', n: 'Mikslis: 20', m: 'duelants', mix: 20 },
+    { id: 'mikslis70', n: 'Mikslis: 70', m: 'faraons', mix: 70 },
+    { id: 'visi', n: `Visi ${total()} jautājumi`, m: 'profesors', mix: total() },
     ...data().packs,
   ];
   const themeOf = (id) => data().packs.find((p) => p.id === id);
   const pack = () => PACKS().find((p) => p.id === H.pack) || PACKS()[0];
 
+  // Mikslis iet pa apļiem: katrā aplī pa jautājumam no katras tēmas, tāpēc arī agrāk pabeigta spēle ir raiba
+  function mix(n) {
+    const left = data().packs.map((x) => shuffle(x.q).map((q) => ({ ...q, t: x.id }))), out = [];
+    while (out.length < n && left.some((x) => x.length)) {
+      const round = shuffle(left.filter((x) => x.length));
+      if (round.length > 1 && round[0][0].t === out[out.length - 1]?.t) round.push(round.shift());
+      for (const x of round) out.push(x.pop());
+    }
+    return out.slice(0, n);
+  }
+  function about() {                                                          // cik jautājumu un cik ilgi, aptuveni
+    const p = pack(), n = p.mix || p.q.length, m = (n * (20 + H.time * 0.7)) / 60, r = m < 10 ? Math.round(m) : Math.round(m / 5) * 5, h = Math.floor(r / 60);
+    return `${p.id === 'mikslis70' ? 'Pa 10 no katras tēmas' : `${n} jautājumi`}, apmēram ${h ? `${h} h${r % 60 ? ` ${r % 60} min` : ''}` : `${r} min`}`;
+  }
   function questions() {
     const p = pack();
-    let list = p.q ? p.q.map((q) => ({ ...q, t: q.t || p.id })) : shuffle(data().packs.flatMap((x) => shuffle(x.q).slice(0, 3).map((q) => ({ ...q, t: x.id })))).slice(0, 20);
+    const list = p.mix ? mix(p.mix) : p.q.map((q) => ({ ...q, t: q.t || p.id }));
     return list.map((q) => {
       if (q.k) return q;
       const order = shuffle([0, 1, 2, 3]);
@@ -152,7 +168,7 @@
     if (row) aw.push({ id: row.id, t: 'Nepielūdzamais', d: `${row.best} pareizas pēc kārtas` });
     if (all.length >= 4) aw.push({ id: all.at(-1).id, t: 'Mierinājuma kebabs', d: 'Galvenais ir piedalīties' });
     H.aw = aw;
-    Snd.stop(); go('end'); Snd.drums(3.9); later(() => { Snd.fanfare(); confetti(); }, 4100); later(Snd.lobby, 9000);
+    Snd.stop(); go('end'); Snd.drums(3.9); if (all[2]) later(Snd.kase, 1300); if (all[1]) later(Snd.kase, 2600); later(() => { Snd.fanfare(); confetti(); }, 4100); later(Snd.kase, 4900); later(Snd.lobby, 9000);
   }
   function advance() {
     Snd.init();
@@ -201,8 +217,9 @@
       <div class="joinbox card"><h2>Noskenē un spēlē</h2>${qr()}
         <p>vai telefonā atver<br><b class="url">${esc(nice())}</b><br>un ievadi kodu</p><div class="code" aria-label="Spēles kods">${H.code}</div>
         <button class="btn small light" data-do="copy">Kopēt saiti</button></div>
+      <div class="prizes"><h2>Balvas<small>izmaksā Ziemassvētku vecītis</small></h2>${BALVAS.map((b, i) => `<p class="z${i + 1}"><i>${i + 1}.</i>${eur(b)}</p>`).join('')}</div>
       <div class="setup card"><h2>Ko spēlējam?</h2><div class="packs" role="radiogroup" aria-label="Jautājumu tēma">${PACKS().map((p) => `<button role="radio" aria-checked="${p.id === H.pack}" data-pack="${p.id}">${ava(p.m)}<span>${esc(p.n)}</span></button>`).join('')}</div>
-        <div class="times" role="radiogroup" aria-label="Laiks atbildei"><span>Laiks atbildei</span>${[15, 20, 30, 45].map((t) => `<button role="radio" aria-checked="${t === H.time}" data-time="${t}">${t} s</button>`).join('')}</div></div>
+        <div class="times" role="radiogroup" aria-label="Laiks atbildei"><span>Laiks atbildei</span>${[15, 20, 30, 45].map((t) => `<button role="radio" aria-checked="${t === H.time}" data-time="${t}">${t} s</button>`).join('')}<span class="about">${about()}</span></div></div>
       <div class="who card"><h2><span class="count"></span></h2><ul class="players"></ul>
         <form class="man"><input id="manname" maxlength="14" placeholder="Bez telefona? Raksti vārdu" aria-label="Spēlētājs bez telefona" autocomplete="off"><button class="btn small light">Pievienot</button></form></div>
       ${bar('Sākt spēli')}</section>`;
@@ -216,9 +233,10 @@
   }
   function drawPlayers(fresh) {
     const ul = $('.players'); if (!ul) return;
-    const all = list();
+    const all = list(); ul.classList.toggle('many', all.length > 10);
     $('.count').textContent = all.length ? `Spēlē ${all.length} ${vsk(all.length, 'dalībnieks', 'dalībnieki')}` : 'Gaidām spēlētājus…';
     ul.innerHTML = all.map((p, i) => `<li data-id="${p.id}" class="${p.id === fresh ? 'fresh' : ''}">${ava(p.a, i)}<b>${esc(p.n)}</b><button data-kick="${p.id}" aria-label="Noņemt ${esc(p.n)}">×</button></li>`).join('');
+    if (fresh) ul.scrollTop = ul.scrollHeight;                              // jaunākais vārds vienmēr redzams
     $('.next')?.classList.toggle('ready', all.length > 0);
   }
 
@@ -287,21 +305,26 @@
     m.innerHTML = men.length ? `<p>Kurš bez telefona uzminēja?</p>${men.map((p) => `<button data-man="${p.id}" aria-pressed="${p.last.ok === 1}">${ava(p.a)}${esc(p.n)}${p.last.ok === 1 ? ' ✓' : ''}</button>`).join('')}` : '';
   }
   function drawTop() {
+    const last = H.qi + 2 === H.qs.length;
     const now = ranked(), before = [...now].sort((a, b) => (b.s - b.last.g) - (a.s - a.last.g) || a.t - b.t), show = now.slice(0, 7), max = Math.max(1, now[0]?.s || 1);
-    app.innerHTML = `<section class="board"><h1>${H.qi + 2 === H.qs.length ? 'Pirms pēdējā jautājuma' : 'Kurš ir priekšā?'}</h1><ol>${show.map((p, i) => `<li style="--from:${Math.max(-7, Math.min(7, before.indexOf(p) - i))};--w:${(p.s / max * 100).toFixed(1)}%;--w0:${((p.s - p.last.g) / max * 100).toFixed(1)}%">
-      <i>${i + 1}</i>${ava(p.a, list().indexOf(p))}<span class="line"><b>${esc(p.n)}${p.st >= 3 ? `<span class="hot">${p.st} pēc kārtas</span>` : ''}</b><u></u></span><strong data-to="${p.s}" data-from="${p.s - p.last.g}">${num(p.s - p.last.g)}</strong></li>`).join('')}</ol>
+    app.innerHTML = `<section class="board"><h1>${last ? 'Pirms pēdējā jautājuma' : 'Kurš ir priekšā?'}</h1><ol>${show.map((p, i) => `<li style="--from:${Math.max(-7, Math.min(7, before.indexOf(p) - i))};--w:${(p.s / max * 100).toFixed(1)}%;--w0:${((p.s - p.last.g) / max * 100).toFixed(1)}%">
+      <i>${i + 1}</i>${ava(p.a, list().indexOf(p))}<span class="line"><b>${esc(p.n)}${p.st >= 3 ? `<span class="hot">${p.st} pēc kārtas</span>` : ''}${last && i < 3 ? `<span class="hot eur">${eur(BALVAS[i])}</span>` : ''}</b><u></u></span><strong data-to="${p.s}" data-from="${p.s - p.last.g}">${num(p.s - p.last.g)}</strong></li>`).join('')}</ol>
       ${now.length > 7 ? `<p class="rest">un vēl ${now.length - 7} ${vsk(now.length - 7, 'spēlētājs', 'spēlētāji')} elpo pakausī</p>` : ''}${bar('Nākamais jautājums')}</section>`;
     const t0 = performance.now() + 500, cells = [...document.querySelectorAll('.board strong')];
     const run = (t) => { const k = Math.min(1, Math.max(0, (t - t0) / 900)); cells.forEach((c) => (c.textContent = num(+c.dataset.from + (c.dataset.to - c.dataset.from) * k))); if (k < 1 && H?.ph === 'top') raf = requestAnimationFrame(run); };
     raf = requestAnimationFrame(run);
   }
   function drawEnd() {
-    const all = ranked(), step = (p, i) => p ? `<div class="step s${i}"><div class="hero">${ava(p.a, list().indexOf(p))}<b>${esc(p.n)}</b><small>${num(p.s)}</small></div><div class="block"><i>${i}</i></div></div>` : `<div class="step s${i}"></div>`;
+    const all = ranked(), step = (p, i) => p ? `<div class="step s${i}"><div class="hero">${ava(p.a, list().indexOf(p))}<b>${esc(p.n)}</b><small>${num(p.s)} punkti</small></div><div class="block"><i>${i}</i><p class="prize" data-eur="${BALVAS[i - 1]}">${eur(BALVAS[i - 1])}</p></div></div>` : `<div class="step s${i}"></div>`;
     app.innerHTML = `<section class="end"><canvas class="conf"></canvas><h1>Uzvarētāju pjedestāls</h1>
       <div class="podium">${step(all[1], 2)}${step(all[0], 1)}${step(all[2], 3)}</div>
       <div class="awards">${H.aw.map((x) => { const p = H.pl.get(x.id); return p ? `<div class="card">${ava(p.a, list().indexOf(p))}<p><b>${x.t}</b><span>${esc(p.n)}</span><small>${x.d}</small></p></div>` : ''; }).join('')}</div>
-      ${all.length > 3 ? `<ol class="others" start="4">${all.slice(3, 30).map((p, i) => `<li><i>${i + 4}.</i>${ava(p.a, list().indexOf(p))}<b>${esc(p.n)}</b><span>${num(p.s)}</span></li>`).join('')}</ol>` : ''}
+      ${all.length > 3 ? `<ol class="others${all.length > 13 ? ' many' : ''}" start="4">${all.slice(3, 30).map((p, i) => `<li><i>${i + 4}.</i>${ava(p.a, list().indexOf(p))}<b>${esc(p.n)}</b><span>${num(p.s)}</span></li>`).join('')}</ol>` : ''}
       ${bar('Spēlēt vēlreiz')}</section>`;
+    if (still()) return;
+    const t0 = performance.now(), sums = [...document.querySelectorAll('.prize')].map((e) => ({ e, to: +e.dataset.eur, at: +getComputedStyle(e.parentElement).animationDelay.replace('s', '') * 1000 + 350 }));
+    const roll = (t) => { let go = 0; for (const x of sums) { const k = Math.min(1, Math.max(0, (t - t0 - x.at) / 1100)); x.e.textContent = eur(Math.round((x.to * (1 - (1 - k) ** 3)) / 1000) * 1000); if (k < 1) go = 1; } if (go && H?.ph === 'end') requestAnimationFrame(roll); };
+    requestAnimationFrame(roll);
   }
 
   // ---------- svētku efekti ----------
@@ -320,16 +343,22 @@
     };
     requestAnimationFrame(f);
   }
+  function note(x, b, T) {
+    const s = b.s; x.scale(1, 0.3 + 0.7 * Math.abs(Math.cos(T * 2.2 + b.w * 4)));
+    x.fillStyle = '#a8e0b4'; x.strokeStyle = '#2a1b35'; x.lineWidth = Math.max(1.5, s * 0.1); x.beginPath(); x.rect(-s, -s * 0.52, s * 2, s * 1.04); x.fill(); x.stroke();
+    x.fillStyle = '#2f8a5b'; x.beginPath(); x.arc(0, 0, s * 0.34, 0, 7); x.fill(); x.fillStyle = '#fff3dc'; x.font = `900 ${s * 0.56}px Nunito,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('€', 0, s * 0.04);
+  }
   function confetti() {
     const c = $('.conf'); if (!c || still()) return;
     const x = c.getContext('2d'); c.width = c.clientWidth; c.height = c.clientHeight;
     const col = ['#ffc83d', '#2f8a5b', '#3b78c2', '#7a4fb0', '#fff3dc', '#e2475a'];
     const bits = [...Array(240)].map((_, i) => ({ x: c.width * (i % 2 ? 0.1 : 0.9), y: c.height * 0.75, vx: (i % 2 ? 1 : -1) * (0.1 + Math.random() * 0.62) * c.width, vy: -(0.6 + Math.random() * 0.85) * c.height, r: Math.random() * 6, s: 6 + Math.random() * 9, c: col[i % 6], w: Math.random() * 9 }));
+    for (let i = 0; i < 70; i++) bits.push({ x: Math.random() * c.width, y: -Math.random() * c.height * 1.3, vx: 0, vy: c.height * 0.2, r: Math.random() * 6, s: c.height * (0.02 + Math.random() * 0.012), w: Math.random() * 3 - 1.5, eur: 1 });
     let t = performance.now(), T = 0;
     const f = (n) => {
       if (!c.isConnected || T > 9) return x.clearRect(0, 0, c.width, c.height);
       const dt = Math.min(0.04, (n - t) / 1000); t = n; T += dt; x.clearRect(0, 0, c.width, c.height);
-      for (const b of bits) { b.vy += c.height * 0.95 * dt; b.vx *= 1 - 0.9 * dt; b.vy = Math.min(b.vy, c.height * 0.24); b.x += b.vx * dt + Math.sin(T * 3 + b.w) * 0.6; b.y += b.vy * dt; b.r += b.w * dt; x.save(); x.translate(b.x, b.y); x.rotate(b.r); x.fillStyle = b.c; x.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2); x.restore(); }
+      for (const b of bits) { b.vy += c.height * 0.95 * dt; b.vx *= 1 - 0.9 * dt; b.vy = Math.min(b.vy, c.height * 0.24); b.x += b.vx * dt + Math.sin(T * 3 + b.w) * 0.6; b.y += b.vy * dt; b.r += b.w * dt; x.save(); x.translate(b.x, b.y); x.rotate(b.r); if (b.eur) note(x, b, T); else { x.fillStyle = b.c; x.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2); } x.restore(); }
       requestAnimationFrame(f);
     };
     requestAnimationFrame(f);
@@ -362,10 +391,28 @@
     if (what === 'auto') { H.auto = !H.auto; const b = $('[data-do=auto]'); b.classList.toggle('on', H.auto); b.setAttribute('aria-pressed', H.auto); if (H.auto && H.ph === 'rev') later(board, 6000); if (H.auto && H.ph === 'top') later(next, 4000); save(); }
     if (what === 'copy') { const b = $('[data-do=copy]'); navigator.clipboard?.writeText(link()).then(() => { b.textContent = 'Nokopēts!'; setTimeout(() => (b.textContent = 'Kopēt saiti'), 1800); }).catch(() => { b.textContent = link(); }); }
     if (what === 'quit') {
+      if (H.ph !== 'lobby' && H.ph !== 'end') return askStop();
       const b = $('[data-do=quit]');
       if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Tiešām beigt?'; b.classList.add('on'); return void setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = 'Beigt'; b.classList.remove('on'); } }, 3000); }
       quit();
     }
+  }
+  const played = () => H.qi + (['rev', 'top'].includes(H.ph) ? 1 : 0);
+  function askStop() {
+    $('dialog')?.remove();
+    const n = played(), d = el(`<dialog class="stop card" aria-label="Beigt spēli?"><h2>Beigt spēli?</h2><p>Nospēlēt${vsk(n, 's', 'i')} ${n} no ${H.qs.length} jautājumiem.</p>
+      ${n ? '<button class="btn" data-stop="win">Rādīt uzvarētājus</button>' : ''}<button class="btn light" data-stop="out">Iziet bez balvām</button><button class="btn light" data-stop="no" autofocus>Spēlēt tālāk</button></dialog>`);
+    d.onclick = (e) => {
+      const w = e.target === d ? 'no' : e.target.closest('button')?.dataset.stop; if (!w) return;
+      d.close(); if (!H || H.ph === 'end' || H.ph === 'lobby') return;
+      if (w === 'win') early(); if (w === 'out') quit();
+    };
+    d.onclose = () => d.remove();
+    document.body.append(d); d.showModal();
+  }
+  function early() {                                                          // sāktais, bet neatklātais jautājums neskaitās
+    const n = played(); if (!n) return quit();
+    H.qs = H.qs.slice(0, n); H.qi = n - 1; finish();
   }
   function quit() {
     const r = room; calm(); clearInterval(beatT);
@@ -377,13 +424,13 @@
     const b = e.target.closest('button'); if (!b || !H) return;
     Snd.init(); if (H.ph === 'lobby' && !H.mute) Snd.lobby();
     if (b.dataset.do) act(b.dataset.do);
-    if (b.dataset.pack) { H.pack = b.dataset.pack; document.querySelectorAll('[data-pack]').forEach((x) => x.setAttribute('aria-checked', x === b)); save(); }
-    if (b.dataset.time) { H.time = +b.dataset.time; document.querySelectorAll('[data-time]').forEach((x) => x.setAttribute('aria-checked', x === b)); save(); }
+    if (b.dataset.pack) { H.pack = b.dataset.pack; document.querySelectorAll('[data-pack]').forEach((x) => x.setAttribute('aria-checked', x === b)); $('.about').textContent = about(); save(); }
+    if (b.dataset.time) { H.time = +b.dataset.time; document.querySelectorAll('[data-time]').forEach((x) => x.setAttribute('aria-checked', x === b)); $('.about').textContent = about(); save(); }
     if (b.dataset.man) manual(b.dataset.man);
     if (b.dataset.kick) { const id = b.dataset.kick; if (H.pl.get(id) && !H.pl.get(id).man) { H.ban.push(id); room?.send({ t: 'kick', p: id }); } H.pl.delete(id); drawPlayers(); save(); push(); }
   }
   function keys(e) {
-    if (!H || e.target.closest?.('input') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!H || e.target.closest?.('input') || e.ctrlKey || e.metaKey || e.altKey || $('dialog[open]')) return;
     if ([' ', 'Enter', 'ArrowRight', 'PageDown'].includes(e.key)) { if (e.target.closest?.('button') && e.key !== 'ArrowRight' && e.key !== 'PageDown') return; e.preventDefault(); if (!e.repeat && H.ph !== 'lobby') advance(); }
     if (e.key === 'm' || e.key === 'M') act('mute');
     if (e.key === 'f' || e.key === 'F') act('full');

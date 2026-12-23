@@ -90,6 +90,7 @@ window.Snd = (() => {
     tick: fx((t, left) => { tone(left <= 1 ? 1250 : 900, t, 0.08, 0.22, 'square'); }),
     gong: fx((t) => { [55, 55.4, 62.3, 71.7].forEach((m, i) => tone(hz(m), t, 1.5 - i * 0.25, 0.2 - i * 0.035, 'sine')); noise(t, 0.25, 0.08, 3000); }),
     tada: fx((t) => { [[60, 0], [64, 0.1], [67, 0.2], [72, 0.32], [76, 0.32], [79, 0.32]].forEach(([m, d]) => bell(m, t + d, d > 0.3 ? 1.1 : 0.35, 0.18)); }),
+    kase: fx((t) => { noise(t, 0.05, 0.22, 2600, 'bandpass'); noise(t + 0.07, 0.04, 0.16, 3800, 'bandpass'); [95, 99].forEach((m) => { bell(m, t + 0.11, 0.9, 0.11); bell(m, t + 0.19, 1.1, 0.13); }); }),
     whoosh: fx((t) => noise(t, 0.35, 0.12, 1500, 'bandpass')),
     drums: fx((t, d = 2) => { for (let q = 0; q < d; q += 0.055) noise(t + q, 0.07, 0.05 + 0.16 * (q / d), 1800, 'bandpass'); }),
     fanfare: fx((t) => {

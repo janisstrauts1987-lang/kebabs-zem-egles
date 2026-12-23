@@ -140,7 +140,7 @@ input::placeholder{color:#8b7f92;font-weight:600}
 .join label[for],legend{font:400 1.15rem/1.2 var(--big);padding:0}fieldset{border:0;padding:0}
 .tels{display:grid;grid-template-columns:repeat(4,1fr);gap:.55rem;margin-top:.6rem}.tels label{position:relative;cursor:pointer}.tels input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .tels .ava{width:100%;transition:transform .12s}.tels input:checked+.ava{outline:.3rem solid var(--red);outline-offset:.12rem;transform:scale(1.05)}.tels input:focus-visible+.ava{outline:.3rem solid var(--ink)}
-.join .btn{min-height:3.6rem;font-size:1.25rem}
+.join .btn{min-height:3.6rem;font-size:1.25rem;position:sticky;bottom:calc(.9rem + env(safe-area-inset-bottom));z-index:2}
 .p{min-height:100vh;min-height:100dvh;padding:max(18px,env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom));display:grid;align-content:center;justify-items:center;text-align:center;gap:.9rem}
 .p h1{font-size:clamp(1.7rem,8.200vw,2.6rem)}.p p{font-size:1.1rem;max-width:26em}.p>.ava{width:7rem;border-width:.3rem;animation:pop .5s}
 .big .ava{width:min(46vw,34vh,14rem);border-width:.4rem;animation:pop .5s}
@@ -148,10 +148,10 @@ input::placeholder{color:#8b7f92;font-weight:600}
 .pget .load{margin-top:.6rem}.lost .btn{color:var(--ink);margin-top:.3rem}
 .pq{align-content:stretch;grid-template-rows:auto auto minmax(0,1fr) auto auto;height:100vh;height:100dvh;gap:.7rem;padding-top:max(10px,env(safe-area-inset-top))}
 .ptime{width:100%;height:.85rem;border:.18rem solid var(--ink);border-radius:99px;background:var(--red-d);overflow:hidden}.ptime i{display:block;height:100%;background:var(--gold);transform-origin:left;animation:drain linear both}
-.pq header{display:grid;justify-items:center;gap:.45rem}.pq h1{font-size:clamp(1.15rem,5.300vw,1.7rem)}
+.pq header{display:grid;align-content:center;justify-items:center;gap:.45rem}.pq h1{font-size:clamp(1.15rem,5.300vw,1.7rem)}
 .ppic{min-height:0;display:flex;align-items:center;justify-content:center;width:100%}.ppic img{max-height:100%;border-radius:1rem;border:.22rem solid var(--ink)}.ppic>.ava{height:min(100%,11rem);width:auto}.ppic>.ava img{border:0;border-radius:0}
 .pans{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;width:100%}
-.pans .ans{flex-direction:column;justify-content:center;text-align:center;gap:.35rem;min-height:clamp(6.200rem,18.500dvh,9.500rem);padding:.5rem .55rem;font-size:clamp(1rem,4.500vw,1.25rem);overflow-wrap:anywhere;hyphens:auto}
+.pans .ans{flex-flow:column nowrap;justify-content:center;text-align:center;gap:.35rem;min-height:clamp(6.200rem,18.500dvh,9.500rem);padding:.5rem .55rem;font-size:clamp(1rem,4.500vw,1.25rem);overflow-wrap:anywhere;hyphens:auto}
 .pans .sym{width:2.1rem;height:2.1rem}.pans .ans:active{transform:translateY(.3rem);box-shadow:0 .08rem 0 var(--ink)}
 .picked .ans:not(.mine){opacity:.28}.picked .mine{outline:.35rem solid #fff;outline-offset:.1rem}
 .pnote{min-height:1.5em}
@@ -170,5 +170,5 @@ input::placeholder{color:#8b7f92;font-weight:600}
   .side{flex-direction:row;flex-wrap:wrap}.bauble{width:4.500rem;font-size:2rem;margin-top:.5rem}.bar .next{margin-left:0;flex:1 1 100%}.ans{flex-wrap:wrap}.ans em .ava:nth-child(n+4){display:none}.fact{max-width:none}.board li{gap:.5rem;padding-inline:.7rem}li span.hot{display:none}.end{padding-inline:1rem}.lobby .bar .next{position:sticky;bottom:.6rem}
 }
 @media (max-height:640px) and (orientation:portrait){.ppic{display:none}.pq{grid-template-rows:auto minmax(0,1fr) auto auto}}
-@media (orientation:landscape) and (max-height:520px){.pq{grid-template-columns:1fr 1.5fr;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}.ptime{grid-column:1/-1}.pq header{align-content:center}.ppic{display:none}.pans .ans{min-height:0}.pnote{grid-column:1/-1}.big .ava{width:26vh}.p{gap:.5rem}}
+@media (orientation:landscape) and (max-height:520px){.pq{grid-template-columns:1fr 1.5fr;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}.ptime{grid-column:1/-1}.pq header{align-content:center}.ppic{display:none}.pans .ans{min-height:0;gap:.15rem;padding:.35rem .5rem;font-size:1rem}.pans .sym{width:1.45rem;height:1.45rem}.pnote{grid-column:1/-1}.big .ava{width:26vh}.p{gap:.5rem}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}.load i,.ptime i{animation-duration:var(--d,30s)!important}}

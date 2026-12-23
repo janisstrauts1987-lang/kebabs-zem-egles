@@ -12,6 +12,8 @@ Bezmaksas Ziemassvētku viktorīna visai kompānijai. Jautājumi uz lielā ekrā
 
 Var izvēlēties 10 labākos jautājumus ar bildēm, miksli no 20 vai 70 jautājumiem, visus 140 vai vienu no septiņām tēmām. Spēli var beigt jebkurā brīdī, un pjedestālu parādīs tik un tā.
 
+Garajās spēlēs pēc katriem 40 jautājumiem ir pauze. Ja telefons aizmieg, pārlādējas vai izlādējas, spēlētāja vieta un punkti paliek. Spēli var turpināt trīs dienas tajā pašā datorā.
+
 Balvas (1 000 000 €, 250 000 € un 100 000 €) ir joks: tās izmaksā Ziemassvētku vecītis.
 
 ## Kā tas strādā

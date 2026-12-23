@@ -1,10 +1,10 @@
 // Vadītāja ekrāns: tas ir spēles „serveris”. Tur glabājas spēlētāji, punkti un spēles gaita.
 (() => {
-  const { $, el, esc, SYM, ava, shuffle, TEL, KRASAS, num, BALVAS, eur } = window.APP;
+  const { $, el, esc, SYM, ava, shuffle, TEL, KRASAS, num, BALVAS, eur, KEEP } = window.APP;
   const SAVE = 'kze.vaditajs';
   const data = () => (window.KZE_Q ||= JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(window.KZE_DATI), (c) => c.charCodeAt(0)))));
   const vsk = (n, one, many) => (n % 10 === 1 && n % 100 !== 11 ? one : many);
-  let H = null, room = null, app, timers = [], raf = 0, wake = null, lastSend = 0, sendT = 0, closeT = 0, beatT = 0, tickT = 0;
+  let H = null, room = null, app, timers = [], raf = 0, wake = null, lastSend = 0, sendT = 0, closeT = 0, holdT = 0, tickT = 0, stopBeat = null, bootAt = 0, sleepy = '';
 
   const total = () => data().packs.reduce((n, p) => n + p.q.length, 0);
   const PACKS = () => [
@@ -27,9 +27,12 @@
     }
     return out.slice(0, n);
   }
+  const EVERY = 40;                                                           // garajā spēlē pauze pēc katriem 40 jautājumiem
+  const pauses = (n) => Math.max(0, Math.ceil(n / EVERY) - 1);
+  const breakDue = () => H.qi >= 0 && (H.qi + 1) % EVERY === 0 && H.qi + 1 < H.qs.length;
   function about() {                                                          // cik jautājumu un cik ilgi, aptuveni
     const p = pack(), n = p.mix || p.q.length, m = (n * (20 + H.time * 0.7)) / 60, r = m < 10 ? Math.round(m) : Math.round(m / 5) * 5, h = Math.floor(r / 60);
-    return `${p.id === 'mikslis70' ? 'Pa 10 no katras tēmas' : `${n} jautājumi`}, apmēram ${h ? `${h} h${r % 60 ? ` ${r % 60} min` : ''}` : `${r} min`}`;
+    return `${p.id === 'mikslis70' ? 'Pa 10 no katras tēmas' : `${n} jautājumi`}, ${pauses(n) ? `${pauses(n)} ${vsk(pauses(n), 'pauze', 'pauzes')}, ` : ''}apmēram ${h ? `${h} h${r % 60 ? ` ${r % 60} min` : ''}` : `${r} min`}`;
   }
   function questions() {
     const p = pack();
@@ -50,11 +53,11 @@
     if (H.ph === 'lobby') m.pl = list().map((p) => [p.id, p.n, p.a]);
     if (H.ph !== 'lobby' && q) Object.assign(m, { qi: H.qi, n: H.qs.length });
     if (H.ph === 'get') Object.assign(m, { q: q.q, th: themeOf(q.t)?.n, left: Math.max(0, H.until - Date.now()) });
-    if (H.ph === 'q') Object.assign(m, { q: q.q, a: q.a, im: q.i || 0, m: themeOf(q.t)?.m, dur: H.dur, left: Math.max(0, H.until - Date.now()), got: [...H.ans.keys()] });
+    if (H.ph === 'q') Object.assign(m, { q: q.q, a: q.a, im: q.i || 0, m: themeOf(q.t)?.m, dur: H.dur, left: Math.max(0, H.until - Date.now()), got: [...H.ans.keys()], u: H.run });
     if (H.ph === 'rev' || H.ph === 'top') Object.assign(m, { okt: q.a[q.ok], oki: q.ok, f: q.f });
-    if (['rev', 'top', 'end'].includes(H.ph)) {
+    if (['rev', 'top', 'pause', 'end'].includes(H.ph)) {
       m.np = H.pl.size; m.r = {};
-      ranked().forEach((p, i) => { if (!p.man && !(p.j === H.qi && H.ph !== 'end' && !H.ans.has(p.id))) m.r[p.id] = [p.last.ok, p.last.g, p.s, i + 1, p.st, p.right]; });
+      ranked().forEach((p, i) => { if (!p.man && !(p.j === H.qi && ['rev', 'top'].includes(H.ph) && !H.ans.has(p.id))) m.r[p.id] = [p.last.ok, p.last.g, p.s, i + 1, p.st, p.right]; });
     }
     if (H.ph === 'end') { m.n = H.qs.length; m.aw = H.aw?.map((x) => [x.id, x.t]) || []; }
     return m;
@@ -64,37 +67,60 @@
     const wait = now ? 0 : Math.max(0, 140 - (Date.now() - lastSend));
     sendT = setTimeout(() => { if (!H || !room) return; lastSend = Date.now(); room.send(snap()); }, wait);
   }
-  function save() { try { localStorage.setItem(SAVE, JSON.stringify({ ...H, pl: list(), ans: [...H.ans], at: Date.now() })); } catch {} }
+  function save() { try { localStorage.setItem(SAVE, JSON.stringify({ ...H, pl: list().map((p) => ({ ...p, z: asleep(p) ? 1 : 0 })), ans: [...H.ans], at: Date.now() })); } catch {} }
 
   function receive(m) {
     if (!H || typeof m.p !== 'string' || m.p.length > 12) return;
+    let p = H.pl.get(m.p);
+    if (p && m.t !== 'zz') { p.seen = Date.now(); if (p.z) { p.z = 0; m.w = 1; } }
     if (m.t === 'hi') {
       if (H.ban.includes(m.p)) return void room.send({ t: 'kick', p: m.p });
-      let p = H.pl.get(m.p);
       const isNew = !p;
       if (isNew) {
+        const twin = m.v && !m.x ? lookalike(m.n) : null;
+        if (twin) return void room.send({ t: 'who', p: m.p, o: twin.id, n: twin.n, a: twin.a, s: twin.s, b: twin.man ? 1 : 0, g: H.ph === 'lobby' ? 0 : 1 });
         if (H.pl.size >= 120) return;
-        p = { id: m.p, n: '', a: '', s: 0, ms: 0, st: 0, best: 0, right: 0, last: { ok: -1, g: 0 }, t: Date.now(), j: ['q', 'rev', 'top'].includes(H.ph) ? H.qi : -1 };
+        p = { id: m.p, n: '', a: '', s: 0, ms: 0, st: 0, best: 0, right: 0, last: { ok: -1, g: 0 }, t: Date.now(), seen: Date.now(), j: ['q', 'rev', 'top'].includes(H.ph) ? H.qi : -1 };
         H.pl.set(p.id, p);
       }
-      p.seen = Date.now();
+      const back = !!p.man; if (back) p.man = 0;                              // līdz šim bez telefona, tagad ar telefonu
       const a = TEL.includes(m.a) ? m.a : TEL[0], n = uniq(m.n, p.id);
-      if (isNew || (H.ph === 'lobby' && (p.n !== n || p.a !== a))) { p.n = n; p.a = a; if (isNew) Snd.pop(); drawPlayers(isNew ? p.id : null); save(); }
-      return push();
+      if (isNew || back || (H.ph === 'lobby' && (p.n !== n || p.a !== a))) { p.n = n; p.a = a; if (isNew) Snd.pop(); drawPlayers(isNew ? p.id : null); save(); m.w = 1; }
+      if (m.w) push();
+      return presence();
     }
-    const p = H.pl.get(m.p);
     if (!p) return;
-    p.seen = Date.now();
-    if (m.t === 'ans' && H.ph === 'q' && m.q === H.qi && [0, 1, 2, 3].includes(m.c) && !H.ans.has(p.id)) {
+    if (m.t === 'zz') { p.z = Date.now(); return presence(); }
+    if (m.t === 'ans' && H.ph === 'q' && m.q === H.qi && (!m.u || m.u === H.run) && [0, 1, 2, 3].includes(m.c) && !H.ans.has(p.id)) {
       const gone = Date.now() - (H.until - H.dur * 1000);
       if (gone > H.dur * 1000 + 1600) return;
       const ms = Math.min(H.dur * 1000, Math.max(Number(m.ms) || 0, gone - 3000, 0));
       H.ans.set(p.id, { c: m.c, ms });
       Snd.blip(H.ans.size); drawAnswered(p); push();
-      if (H.ans.size >= list().filter((x) => !x.man).length) { clearTimeout(closeT); closeT = setTimeout(reveal, 900); }
     }
-    if (m.t === 'ball' && (H.ph === 'lobby' || H.ph === 'end')) snowball(p);
+    if (m.t === 'ball' && ['lobby', 'pause', 'end'].includes(H.ph)) snowball(p);
     if (m.t === 'bye' && H.ph === 'lobby') { H.pl.delete(p.id); drawPlayers(); push(); save(); }
+    presence();
+  }
+
+  // ---------- kurš telefons ir nomodā ----------
+  const asleep = (p) => !p.man && (!!p.z || (Date.now() - (p.seen || 0) > 28000 && Date.now() - bootAt > 10000));      // pēc datora pārlādes telefoniem ir 10 s atsaukties
+  function presence() {
+    if (!H) return;
+    const key = list().filter(asleep).map((p) => p.id).join();
+    if (key !== sleepy) { sleepy = key; H.ph === 'pause' ? drawPlayers() : drawSleep(); }
+    allIn();
+  }
+  function allIn() {                                                          // jautājums beidzas, kad atbildējuši visi, kuru telefoni ir nomodā
+    if (!H || H.ph !== 'q' || H.held) return;
+    const full = H.ans.size > 0 && !list().some((p) => !p.man && !H.ans.has(p.id) && !asleep(p));
+    if (full && !closeT) closeT = setTimeout(() => { closeT = 0; reveal(); }, 900);
+    if (!full && closeT) { clearTimeout(closeT); closeT = 0; }
+  }
+  // Jauns telefons ar vārdu, kas jau ir spēlē, bet guļ vai spēlē bez telefona: pajautā, vai tas ir tas pats cilvēks
+  function lookalike(n) {
+    n = clean(n).toLowerCase();
+    return list().filter((p) => (p.man || asleep(p)) && [p.n, p.n.replace(/ \d+$/, '')].some((x) => x.toLowerCase() === n)).sort((a, b) => b.s - a.s)[0];
   }
   const clean = (s) => String(s || '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
   function uniq(n, id) {
@@ -106,30 +132,33 @@
 
   // ---------- spēles gaita ----------
   const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t; };
-  const calm = () => { timers.forEach(clearTimeout); timers = []; clearTimeout(closeT); cancelAnimationFrame(raf); };
+  const calm = () => { timers.forEach(clearTimeout); timers = []; clearTimeout(closeT); closeT = 0; cancelAnimationFrame(raf); };
   function go(ph) { calm(); if (H.ph !== ph) document.querySelectorAll('.ball,.splat').forEach((x) => { x.remove(); balls = 0; }); H.ph = ph; draw(); push(true); save(); }
   function start() {
     Snd.init();
-    H.qs = questions(); H.qi = -1; H.aw = [];
+    H.qs = questions(); H.qi = -1; H.aw = []; H.run = KZE.rnd(5);
     for (const p of H.pl.values()) Object.assign(p, { s: 0, ms: 0, st: 0, best: 0, right: 0, last: { ok: -1, g: 0 } });
     keepAwake(); next();
   }
   function next() {
     if (H.qi + 1 >= H.qs.length) return finish();
+    if (H.ph === 'top' && breakDue()) return rest();
     H.qi++; ask();
   }
+  function rest() { H.restAt = Date.now(); Snd.stop(); go('pause'); Snd.tada(); }        // turpina tikai vadītājs, arī ar autopilotu
   function ask() {
+    unhold();
     H.ans = new Map(); H.manOk = [];
     for (const p of H.pl.values()) p.last = { ok: -1, g: 0 };
     const read = Math.min(7000, 3200 + H.qs[H.qi].q.length * 38);
     H.until = Date.now() + read;
     Snd.stop(); go('get'); Snd.whoosh();
-    later(openQ, read);
+    later(openQ, read); if (!room?.up) netChange();
   }
   function openQ() {
     H.dur = H.time; H.until = Date.now() + H.dur * 1000;
     go('q'); Snd.go(); later(Snd.think, 500);
-    later(reveal, H.dur * 1000 + 700);
+    later(() => { if (Date.now() - H.until > 4000) { bootAt = Date.now(); ask(); } else reveal(); }, H.dur * 1000 + 700);      // ja dators bija aizmidzis, jautājumu uzdod vēlreiz
     clock();
   }
   function reveal() {
@@ -147,11 +176,23 @@
     }
     go('rev'); if (H.auto) later(board, 11000);
   }
+  // Dators palicis bez interneta: neviens nevar atbildēt, tāpēc spēle pagaida un to pašu jautājumu uzdod vēlreiz
+  function netChange() {
+    drawNet();
+    if (!H || !room) return;
+    if (room.up) { clearTimeout(holdT); holdT = 0; if (H.held) { bootAt = Date.now(); ask(); } else push(true); return; }
+    if (!holdT) holdT = setTimeout(() => { holdT = 0; if (H && room && !room.up && ['get', 'q'].includes(H.ph) && list().some((p) => !p.man)) hold(); }, 1500);
+  }
+  function hold() {
+    H.held = true; calm(); Snd.stop(); $('.hold')?.remove();
+    document.body.append(el('<div class="hold card" role="alert"><h2>Internets pazudis</h2><p>Spēle gaida, un neviens neko nezaudē. Kad internets atgriezīsies, šis jautājums sāksies no jauna.</p></div>'));
+  }
+  function unhold() { H.held = false; $('.hold')?.remove(); }
   const GAIN = 700;
   function manual(id) {
     const p = H.pl.get(id); if (!p || H.ph !== 'rev') return;
     const on = p.last.ok !== 1;
-    p.s += on ? GAIN : -GAIN; p.right += on ? 1 : -1; p.last = { ok: on ? 1 : 0, g: on ? GAIN : 0 };
+    p.s += on ? GAIN : -GAIN; p.right += on ? 1 : -1; p.last = { ok: on ? 1 : 0, g: on ? GAIN : 0, by: 1 };
     if (on) Snd.pop();
     drawManual(); save(); push();
   }
@@ -171,12 +212,13 @@
     Snd.stop(); go('end'); Snd.drums(3.9); if (all[2]) later(Snd.kase, 1300); if (all[1]) later(Snd.kase, 2600); later(() => { Snd.fanfare(); confetti(); }, 4100); later(Snd.kase, 4900); later(Snd.lobby, 9000);
   }
   function advance() {
-    Snd.init();
+    Snd.init(); if (H.held) unhold();
     if (H.ph === 'lobby') return H.pl.size ? start() : nudge();
     if (H.ph === 'get') return openQ();
     if (H.ph === 'q') return reveal();
     if (H.ph === 'rev') return board();
     if (H.ph === 'top') return next();
+    if (H.ph === 'pause') { H.qi++; return ask(); }
     if (H.ph === 'end') return again();
   }
   function again() { H.qs = []; H.qi = -1; H.ans = new Map(); go('lobby'); Snd.stop(); Snd.lobby(); }
@@ -202,8 +244,8 @@
 
   function draw() {
     document.body.dataset.ph = H.ph;
-    ({ lobby: drawLobby, get: drawGet, q: drawQ, rev: drawRev, top: drawTop, end: drawEnd })[H.ph]();
-    drawNet();
+    ({ lobby: drawLobby, get: drawGet, q: drawQ, rev: drawRev, top: drawTop, pause: drawPause, end: drawEnd })[H.ph]();
+    drawNet(); drawSleep();
   }
   function drawNet() {
     const n = $('.net'); if (!n || !room) return;
@@ -233,9 +275,10 @@
   }
   function drawPlayers(fresh) {
     const ul = $('.players'); if (!ul) return;
-    const all = list(); ul.classList.toggle('many', all.length > 10);
-    $('.count').textContent = all.length ? `Spēlē ${all.length} ${vsk(all.length, 'dalībnieks', 'dalībnieki')}` : 'Gaidām spēlētājus…';
-    ul.innerHTML = all.map((p, i) => `<li data-id="${p.id}" class="${p.id === fresh ? 'fresh' : ''}">${ava(p.a, i)}<b>${esc(p.n)}</b><button data-kick="${p.id}" aria-label="Noņemt ${esc(p.n)}">×</button></li>`).join('');
+    const rest = H.ph === 'pause', all = rest ? ranked().sort((a, b) => asleep(b) - asleep(a)) : list(); ul.classList.toggle('many', all.length > 10);
+    if (!rest) $('.count').textContent = all.length ? `Spēlē ${all.length} ${vsk(all.length, 'dalībnieks', 'dalībnieki')}` : 'Gaidām spēlētājus…';
+    ul.innerHTML = all.map((p, i) => `<li data-id="${p.id}" class="${p.id === fresh ? 'fresh' : ''}">${ava(p.a, list().indexOf(p))}<b>${esc(p.n)}</b>${rest ? `<span class="pts">${num(p.s)}</span>` : `<button data-kick="${p.id}" aria-label="Noņemt ${esc(p.n)}">×</button>`}</li>`).join('');
+    drawSleep();
     if (fresh) ul.scrollTop = ul.scrollHeight;                              // jaunākais vārds vienmēr redzams
     $('.next')?.classList.toggle('ready', all.length > 0);
   }
@@ -251,11 +294,11 @@
   function drawQ() {
     const q = H.qs[H.qi];
     app.innerHTML = `<section class="game"><div class="garland"></div>${head(q)}
-      <div class="mid">${pic(q)}<aside class="side"><div class="bauble"><b class="sec">${H.dur}</b></div><p class="done"></p><div class="faces"></div></aside></div>
+      <div class="mid">${pic(q)}<aside class="side"><div class="bauble"><b class="sec">${H.dur}</b></div><p class="done"></p><div class="faces"></div><p class="nap"></p></aside></div>
       <div class="answers">${q.a.map((a, i) => `<div class="ans a${i}">${SYM.a[i]}<span>${esc(a)}</span><em></em></div>`).join('')}</div>${bar('Parādīt atbildi')}</section>`;
     garland(); [...H.ans.keys()].forEach((id) => { const p = H.pl.get(id); if (p) drawAnswered(p, 1); }); countDone();
   }
-  const countDone = () => { const d = $('.done'); if (d) { const n = list().filter((p) => !p.man).length; d.innerHTML = n ? `<b>${H.ans.size}</b> no ${n} ${n === 1 ? 'atbildēja' : 'atbildējuši'}` : 'Atbildam skaļi!'; } };
+  const countDone = () => { const d = $('.done'); if (d) { const n = list().filter((p) => !p.man && (H.ans.has(p.id) || !asleep(p))).length; d.innerHTML = n ? `<b>${H.ans.size}</b> no ${n} ${n === 1 ? 'atbildēja' : 'atbildējuši'}` : 'Atbildam skaļi!'; } };
   function drawAnswered(p, quiet) {
     countDone(); const f = $('.faces'); if (!f || f.childElementCount > 23) return;
     const e = el(`<span title="${esc(p.n)}">${ava(p.a, list().indexOf(p))}</span>`); if (quiet) e.style.animation = 'none'; f.append(e);
@@ -301,18 +344,41 @@
   }
   function drawManual() {
     const m = $('.mans'); if (!m) return;
-    const men = list().filter((p) => p.man);
+    const men = list().filter((p) => p.man || p.last.by || (asleep(p) && !H.ans.has(p.id))).slice(0, 12);      // arī tie, kuru telefons izlādējies
     m.innerHTML = men.length ? `<p>Kurš bez telefona uzminēja?</p>${men.map((p) => `<button data-man="${p.id}" aria-pressed="${p.last.ok === 1}">${ava(p.a)}${esc(p.n)}${p.last.ok === 1 ? ' ✓' : ''}</button>`).join('')}` : '';
   }
   function drawTop() {
     const last = H.qi + 2 === H.qs.length;
     const now = ranked(), before = [...now].sort((a, b) => (b.s - b.last.g) - (a.s - a.last.g) || a.t - b.t), show = now.slice(0, 7), max = Math.max(1, now[0]?.s || 1);
-    app.innerHTML = `<section class="board"><h1>${last ? 'Pirms pēdējā jautājuma' : 'Kurš ir priekšā?'}</h1><ol>${show.map((p, i) => `<li style="--from:${Math.max(-7, Math.min(7, before.indexOf(p) - i))};--w:${(p.s / max * 100).toFixed(1)}%;--w0:${((p.s - p.last.g) / max * 100).toFixed(1)}%">
+    app.innerHTML = `<section class="board"><h1>${last ? 'Pirms pēdējā jautājuma' : 'Kurš ir priekšā?'}</h1><ol>${show.map((p, i) => `<li data-id="${p.id}" style="--from:${Math.max(-7, Math.min(7, before.indexOf(p) - i))};--w:${(p.s / max * 100).toFixed(1)}%;--w0:${((p.s - p.last.g) / max * 100).toFixed(1)}%">
       <i>${i + 1}</i>${ava(p.a, list().indexOf(p))}<span class="line"><b>${esc(p.n)}${p.st >= 3 ? `<span class="hot">${p.st} pēc kārtas</span>` : ''}${last && i < 3 ? `<span class="hot eur">${eur(BALVAS[i])}</span>` : ''}</b><u></u></span><strong data-to="${p.s}" data-from="${p.s - p.last.g}">${num(p.s - p.last.g)}</strong></li>`).join('')}</ol>
-      ${now.length > 7 ? `<p class="rest">un vēl ${now.length - 7} ${vsk(now.length - 7, 'spēlētājs', 'spēlētāji')} elpo pakausī</p>` : ''}${bar('Nākamais jautājums')}</section>`;
+      ${now.length > 7 ? `<p class="rest">un vēl ${now.length - 7} ${vsk(now.length - 7, 'spēlētājs', 'spēlētāji')} elpo pakausī</p>` : ''}${bar(breakDue() ? 'Uz pauzi' : 'Nākamais jautājums')}</section>`;
     const t0 = performance.now() + 500, cells = [...document.querySelectorAll('.board strong')];
     const run = (t) => { const k = Math.min(1, Math.max(0, (t - t0) / 900)); cells.forEach((c) => (c.textContent = num(+c.dataset.from + (c.dataset.to - c.dataset.from) * k))); if (k < 1 && H?.ph === 'top') raf = requestAnimationFrame(run); };
     raf = requestAnimationFrame(run);
+  }
+  // Pauze: kurš ir priekšā, cik palicis un kuri telefoni guļ
+  const REST = [['Kebabu pauze!', 'Uzpildi šķīvi un glāzi. Punkti nekur nepazudīs.'], ['Piparkūku pauze!', 'Izstaipi kājas un uzlādē telefonu.'], ['Pēdējā pauze!', 'Pēc tās viss izšķirsies.']];
+  function drawPause() {
+    const done = H.qi + 1, n = H.qs.length, k = done / EVERY - 1, lastOne = n - done <= EVERY && pauses(n) > 1, [t, d] = lastOne ? REST[2] : REST[k % 2], all = ranked();
+    app.innerHTML = `<section class="pause"><canvas class="snow"></canvas>
+      <div class="rest-l"><h1>${t}</h1><p>${d}</p><div class="art"><img class="hero" src="img/varonis.svg" alt=""></div>
+        <div class="prog" style="--k:${(done / n * 100).toFixed(2)}%"><i></i>${[...Array(pauses(n))].map((_, i) => `<u style="left:${((i + 1) * EVERY / n * 100).toFixed(2)}%"></u>`).join('')}</div><p class="left">Nospēlēti ${done} no ${n}, vēl ${n - done}</p></div>
+      <div class="rest-r card"><h2>Ja spēle beigtos tagad</h2><ol>${all.slice(0, 3).map((p, i) => `<li class="z${i + 1}"><i>${i + 1}.</i>${ava(p.a, list().indexOf(p))}<span><b>${esc(p.n)}</b><small>${num(p.s)} punkti</small></span><strong>${eur(BALVAS[i])}</strong></li>`).join('')}</ol>
+        <p class="long">Pauze ilgst <b class="mmss">0:00</b></p></div>
+      <div class="who card"><h2><span class="count"></span></h2><ul class="players"></ul></div>
+      ${bar('Turpināt spēli')}</section>`;
+    drawPlayers(); clockPause(); snow($('.snow'));
+  }
+  function clockPause() { const e = $('.mmss'); if (!e) return; const s = Math.max(0, Math.floor((Date.now() - H.restAt) / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); e.textContent = h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; }
+  // Guļošos telefonus parāda visur, kur redzami vārdi
+  function drawSleep() {
+    const z = list().filter(asleep), phones = list().filter((p) => !p.man).length;
+    document.querySelectorAll('.players li, .board li').forEach((li) => { const p = H.pl.get(li.dataset.id); li.classList.toggle('zz', !!p && asleep(p)); });
+    if (H.ph === 'q') countDone();
+    const line = $('.nap'); if (line) line.textContent = z.length ? `${z.length === 1 ? 'Telefons guļ' : 'Telefoni guļ'}: ${z.slice(0, 3).map((p) => p.n).join(', ')}${z.length > 3 ? ` un vēl ${z.length - 3}` : ''}` : '';
+    if (H.ph === 'pause') $('.count').textContent = !phones ? `Spēlē ${list().length}` : z.length ? `Guļ ${z.length} ${vsk(z.length, 'telefons', 'telefoni')}. Pirms turpināt, atver ${z.length === 1 ? 'to' : 'tos'}!` : 'Visi telefoni ir nomodā!';
+    if (H.ph === 'rev') drawManual();
   }
   function drawEnd() {
     const all = ranked(), step = (p, i) => p ? `<div class="step s${i}"><div class="hero">${ava(p.a, list().indexOf(p))}<b>${esc(p.n)}</b><small>${num(p.s)} punkti</small></div><div class="block"><i>${i}</i><p class="prize" data-eur="${BALVAS[i - 1]}">${eur(BALVAS[i - 1])}</p></div></div>` : `<div class="step s${i}"></div>`;
@@ -375,13 +441,13 @@
     const fly = b.animate([...Array(13)].map((_, i) => { const t = i / 12, u = 1 - t; return { transform: `translate(${u * u * x0 + 2 * u * t * mx + t * t * x1}px,${u * u * y0 + 2 * u * t * my + t * t * y1}px) scale(${0.5 + t * k})` }; }), { duration: still() ? 1 : 560, easing: 'linear' });
     fly.onfinish = () => {
       b.remove(); Snd.splat();
-      if (!H || !['lobby', 'end'].includes(H.ph)) return void balls--;
+      if (!H || !['lobby', 'pause', 'end'].includes(H.ph)) return void balls--;
       const c = [[0, 0, 30], [22, -15, 17], [-21, -14, 18], [25, 13, 15], [-23, 15, 16], [3, 26, 18], [-2, -27, 15]], d = [...Array(7)].map((_, i) => { const a = i * 0.9 + Math.random() * 0.5, q = 45 + Math.random() * 12; return [Math.cos(a) * q, Math.sin(a) * q, 2.5 + Math.random() * 4]; });
       const s = el(`<div class="splat" style="left:${x1}px;top:${y1}px;--k:${k};--r:${Math.random() * 360}deg"><svg viewBox="-64 -64 128 128"><g fill="#2a1b35">${[...c, ...d].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r + 3}"/>`).join('')}</g><g fill="#fffdf8">${[...c, ...d].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g><path d="M-14 6a15 15 0 0 0 26 8M8-16a9 9 0 0 0 14 3" fill="none" stroke="#c9d8ea" stroke-width="5" stroke-linecap="round"/></svg></div>`);
       document.body.append(s); setTimeout(() => { s.remove(); balls--; }, 2600);
     };
   }
-  async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch {} }
+  async function keepAwake() { if (document.visibilityState !== 'visible' || (wake && !wake.released)) return; try { wake = await navigator.wakeLock?.request('screen'); } catch { wake = null; } }
 
   // ---------- vadība ----------
   function act(what) {
@@ -397,7 +463,7 @@
       quit();
     }
   }
-  const played = () => H.qi + (['rev', 'top'].includes(H.ph) ? 1 : 0);
+  const played = () => H.qi + (['rev', 'top', 'pause'].includes(H.ph) ? 1 : 0);
   function askStop() {
     $('dialog')?.remove();
     const n = played(), d = el(`<dialog class="stop card" aria-label="Beigt spēli?"><h2>Beigt spēli?</h2><p>Nospēlēt${vsk(n, 's', 'i')} ${n} no ${H.qs.length} jautājumiem.</p>
@@ -415,9 +481,9 @@
     H.qs = H.qs.slice(0, n); H.qi = n - 1; finish();
   }
   function quit() {
-    const r = room; calm(); clearInterval(beatT);
+    const r = room; calm(); unhold(); stopBeat?.(); clearTimeout(holdT); holdT = 0;
     r?.send({ t: 'st', h: H.id, s: H.seq + Date.now() % 1000 + 1000, ph: 'bye', ids: [] }).finally?.(() => setTimeout(() => r.close(), 600));
-    try { localStorage.removeItem(SAVE); } catch {}
+    try { localStorage.removeItem(SAVE); sessionStorage.removeItem('kze.loma'); } catch {}
     Snd.stop(); H = room = null; removeEventListener('keydown', keys); wake?.release?.(); window.APP.home();
   }
   function click(e) {
@@ -436,23 +502,40 @@
     if (e.key === 'f' || e.key === 'F') act('full');
   }
 
-  const saved = () => { try { const s = JSON.parse(localStorage.getItem(SAVE)); return s && Date.now() - s.at < 4 * 3600e3 && s.pl.length ? s : null; } catch { return null; } };
-  async function open(resume) {
+  const read = (k) => { try { const s = JSON.parse(localStorage.getItem(k)); return s && Date.now() - s.at < KEEP ? s : null; } catch { return null; } };
+  // Sitiens reizi sekundē no atsevišķa pavediena: pārlūks to nepalēnina arī tad, ja vadītājs atver citu cilni
+  function ticker(f) {
+    try { const w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),1000)'], { type: 'text/javascript' }))); w.onmessage = f; return () => w.terminate(); } catch { const t = setInterval(f, 1000); return () => clearInterval(t); }
+  }
+  async function open(key) {
     app = $('#app');
-    const s = resume && saved();
+    const cur = read(SAVE), s = key ? read(key) : null, spare = SAVE + '.iepr';
+    try {                                                                     // nejauši sākta jauna spēle iepriekšējo neizdzēš
+      if (key === spare) localStorage.removeItem(spare);
+      if (key !== SAVE && cur?.pl?.length && cur.ph !== 'end') localStorage.setItem(spare, JSON.stringify(cur));
+      sessionStorage.setItem('kze.loma', 'v');
+    } catch {}
     const code = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
-    H = { id: KZE.rnd(8), code, ph: 'lobby', seq: 0, pack: 'labakie', time: 30, qs: [], qi: -1, ban: [], aw: [], mute: false, auto: false, ...(s || {}) };
-    H.pl = new Map((s?.pl || []).map((p) => [p.id, p])); H.ans = new Map(s?.ans || []);
-    app.onclick = click; addEventListener('keydown', keys);
+    H = { id: KZE.rnd(8), code, ph: 'lobby', seq: 0, pack: 'labakie', time: 30, qs: [], qi: -1, ban: [], aw: [], mute: false, auto: false, ...(s || {}), held: false };
+    H.pl = new Map((s?.pl || []).map((p) => [p.id, p])); H.ans = new Map(s?.ans || []); bootAt = Date.now(); sleepy = '';
+    app.onclick = click; removeEventListener('keydown', keys); addEventListener('keydown', keys);
     if (s && ['get', 'q'].includes(H.ph)) H.ph = 'get'; else draw();
     Snd.mute(H.mute); if (H.ph === 'lobby') Snd.lobby();
-    room = await KZE.Room.open(H.code, 'host', receive, () => { drawNet(); if (room?.up) push(true); });
+    save(); keepAwake();
+    room = await KZE.Room.open(H.code, 'host', receive, netChange);
     if (!H) return;
     if (s && H.ph === 'get') ask();
-    beatT = setInterval(() => { if (H && Date.now() - lastSend > 1800) push(true); }, 2000);
+    let last = Date.now();
+    stopBeat?.(); stopBeat = ticker(() => {
+      if (!H || !room) return;
+      const now = Date.now(); if (now - last > 8000) bootAt = now; last = now;      // dators bija aizmidzis: telefoniem dod laiku atsaukties
+      if (now - lastSend > 1800) push(true);
+      if (H.ph === 'pause') clockPause();
+      presence(); if (H.ph !== 'end') keepAwake();
+    });
     drawNet();
-    addEventListener('resize', () => { if (H?.ph === 'q') { garland(); } });
   }
-  document.addEventListener('visibilitychange', () => { if (H && H.ph !== 'lobby' && document.visibilityState === 'visible') keepAwake(); });
-  window.HOST = { open, saved, _peek: () => H };
+  addEventListener('resize', () => { if (H?.ph === 'q') garland(); });
+  document.addEventListener('visibilitychange', () => { if (H && document.visibilityState === 'visible') { keepAwake(); push(true); } });
+  window.HOST = { open, _peek: () => H, _asleep: () => list().filter(asleep).map((p) => p.n), _room: () => room };
 })();

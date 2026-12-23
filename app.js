@@ -25,7 +25,8 @@
   const num = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
   const BALVAS = [1000000, 250000, 100000];                                  // 1., 2. un 3. vieta, eiro
   const eur = (n) => num(n) + '\u00a0€';
-  window.APP = { $, el, esc, shuffle, TEL, TELI, KRASAS, ava, SYM, num, BALVAS, eur, home };
+  const KEEP = 3 * 864e5;                                                     // spēle un vieta tajā glabājas trīs dienas
+  window.APP = { $, el, esc, shuffle, TEL, TELI, KRASAS, ava, SYM, num, BALVAS, eur, KEEP, home };
 
   const load = (src) => new Promise((ok, no) => { if ($(`script[data-f="${src}"]`)) return ok(); const s = document.createElement('script'); s.src = `${src}?${V}`; s.dataset.f = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(src)); }; document.head.append(s); });
   const role = (r) => { document.documentElement.dataset.role = r; };
@@ -35,23 +36,27 @@
     role('host'); Snd.init(); history.replaceState(null, '', location.pathname + location.search);
     window.HOST.open(resume);
   }
-  const old = () => { try { const s = JSON.parse(localStorage.getItem('kze.vaditajs')); return s && Date.now() - s.at < 4 * 3600e3 && s.pl.length ? s : null; } catch { return null; } };
+  const read = (k) => { try { const s = JSON.parse(localStorage.getItem(k)); return s && Date.now() - s.at < KEEP ? s : null; } catch { return null; } };
+  const games = () => ['kze.vaditajs', 'kze.vaditajs.iepr'].map((k) => [k, read(k)]).filter(([, s]) => s?.pl?.length);      // arī iepriekšējā, ja nejauši sākta jauna
+  const mine = () => { try { return sessionStorage.getItem('kze.loma') === 'v'; } catch { return false; } };
   const tidy = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 
   function home(msg) {
     role('home'); document.body.dataset.ph = 'home';
-    const s = old(), app = $('#app'); app.onclick = null;
+    const old = games(), me = read('kze.istaba'), app = $('#app'); app.onclick = null;
+    const how = (s) => `${s.qs?.length && s.qi >= 0 ? `${s.qi + 1}. jautājums no ${s.qs.length}, ` : ''}${s.pl.length} ${s.pl.length % 10 === 1 && s.pl.length % 100 !== 11 ? 'spēlētājs' : 'spēlētāji'}`;
     app.innerHTML = `<section class="home"><div class="brand"><img class="logo" src="img/logo.svg" alt="Kebabs zem egles"><p>Ziemassvētku viktorīna visai kompānijai. Jautājumi uz lielā ekrāna, atbildes telefonā.</p></div>
       <img class="hero" src="img/varonis.svg" alt="Kebaba iesms kā Ziemassvētku egle, meistars ar šķērēm un lācis ar dāvanām">
-      <div class="acts"><form class="card" id="kods"><h2>Spēlēt telefonā</h2><label for="code">Spēles kods no lielā ekrāna</label><div class="codein"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="K7M2"><button class="btn">Pievienoties</button></div><p class="err" role="alert">${esc(msg || '')}</p></form>
-      <div class="card"><h2>Vadīt spēli</h2><p>Atver uz datora vai televizora, ko redz visi.</p><button class="btn" id="vadit">Sākt jaunu spēli</button>${s ? `<button class="btn light" id="turpinat">Turpināt spēli ${esc(s.code)}</button>` : ''}</div></div></section>`;
+      <div class="acts"><form class="card" id="kods"><h2>Spēlēt telefonā</h2>${me?.in ? `<button class="btn back" type="button" id="atpakal">Atgriezties spēlē ${esc(me.code)}<small>${esc(me.n)}, tava vieta ir saglabāta</small></button>` : ''}<label for="code">${me?.in ? 'Vai cits spēles kods' : 'Spēles kods no lielā ekrāna'}</label><div class="codein"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="K7M2"><button class="btn${me?.in ? ' light' : ''}">Pievienoties</button></div><p class="err" role="alert">${esc(msg || '')}</p></form>
+      <div class="card"><h2>Vadīt spēli</h2><p>Atver uz datora vai televizora, ko redz visi.</p><button class="btn" id="vadit">Sākt jaunu spēli</button>${old.map(([k, s], i) => `<button class="btn light back" ${i ? '' : 'id="turpinat"'} data-old="${k}">Turpināt spēli ${esc(s.code)}<small>${how(s)}</small></button>`).join('')}</div></div></section>`;
     $('#kods').onsubmit = (e) => { e.preventDefault(); const c = tidy($('#code').value); if (c.length < 4) { $('.err').textContent = 'Kodā ir četras zīmes. Tas redzams uz lielā ekrāna.'; return $('#code').focus(); } play(c); };
     $('#code').oninput = (e) => { const c = tidy(e.target.value); if (c !== e.target.value) e.target.value = c; };
     $('#vadit').onclick = () => host(false);
-    if (s) $('#turpinat').onclick = () => host(true);
+    app.querySelectorAll('[data-old]').forEach((b) => { b.onclick = () => host(b.dataset.old); });
+    if (me?.in) $('#atpakal').onclick = () => play(me.code);
   }
   function play(code) { role('player'); window.PLAYER.open(code); }
-  const route = () => { const c = tidy(decodeURIComponent(location.hash.slice(1))); if (c.length === 4) play(c); else home(); };
+  const route = () => { const c = tidy(decodeURIComponent(location.hash.slice(1))); if (c.length === 4) return play(c); home(); if (mine() && read('kze.vaditajs')) host('kze.vaditajs'); };      // pārlādēts vadītāja ekrāns atgriežas pats
   addEventListener('DOMContentLoaded', () => {
     route();
     addEventListener('hashchange', () => { if (document.documentElement.dataset.role !== 'host') location.reload(); });

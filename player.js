@@ -105,7 +105,8 @@
     const on = (html) => { Object.assign(P, { ask: false, hiT: 0, key: '' }); screen('wait', ava(P.a) + html); keep(); reseal(); tick(); };
   }
   const screen = (name, html) => { document.body.dataset.ph = 'p'; app().innerHTML = `<section class="p ${name}">${html}</section>`; };
-  const RIGHT = ['Pareizi!', 'Tieši tā!', 'Kebabs tev!', 'Ģeniāli!', 'Trāpīts!'], WRONG = ['Šoreiz garām', 'Gandrīz!', 'Ak, nē!', 'Nu, gadās!', 'Nākamreiz!'];
+  const RIGHT = ['Pareizi!', 'Tieši tā!', 'Kebabs tev!', 'Ģeniāli!', 'Trāpīts!'], WRONG = ['Šoreiz garām', 'Gandrīz!', 'Ak, nē!', 'Nu, gadās!', 'Nākamreiz!'],
+    JOKE = ['Tas bija joks!', 'Noticēji jokam!', 'Labs joks, ne?', 'Ha, joks!', 'Uzķēries uz joka!'];
 
   function render() {
     const m = P.st, r = m.r?.[P.id];
@@ -122,17 +123,21 @@
       screen('lob', `<div class="big">${ava(P.a)}</div><h1>${esc(P.n)}, tu esi iekšā!</h1><p>Skaties uz lielo ekrānu, drīz sāksim. <span class="phere">${here(m)}</span></p><p class="tag">Galvenā balva <b class="eur">${eur(BALVAS[0])}</b></p><button class="btn pball">Met sniega piku!</button>`);
       return balls();
     }
-    if (m.ph === 'get') { buzz(40); return screen('pget', `<p class="tag">${m.qi + 1}. jautājums no ${m.n}</p><h1>${esc(m.q)}</h1><p>${esc(m.th || '')}</p><div class="load" style="--d:${m.left}ms"><i></i></div>`); }
+    if (m.ph === 'round' && m.rd) {
+      buzz([60, 80, 60]);
+      return screen('prnd', `<p class="rnr">${m.rd[0]}. raunds no ${m.rd[1]}</p><div class="big">${ava(m.rd[5])}</div><h1>${esc(m.rd[4])}</h1><p class="rq">${m.rd[3]} jautājumi</p>${r && m.qi ? `<div class="rank"><span><b>${r[3]}.</b> vieta no ${m.np}</span><span><b>${num(r[2])}</b> punkti</span></div>` : ''}<p>Gatavojies, tūlīt sāksim!</p>`);
+    }
+    if (m.ph === 'get') { buzz(40); return screen('pget', `<p class="tag">${m.rd ? `${m.rd[0]}. raunds, ${m.rd[2]}. jautājums no ${m.rd[3]}` : `${m.qi + 1}. jautājums no ${m.n}`}</p><h1>${esc(m.q)}</h1><p>${esc(m.th || '')}</p><div class="load" style="--d:${m.left}ms"><i></i></div>`); }
     if (m.ph === 'rev' || m.ph === 'top') {
       if (!r) return screen('wait', `${ava(P.a)}<h1>Tu esi iekšā!</h1><p>Spēlē no nākamā jautājuma.</p>`);
       const [ok, g, s, rank, streak] = r, cls = ok === 1 ? 'yes' : 'no';
       if (was !== 'rev' && was !== 'top') buzz(ok === 1 ? [50, 60, 50] : 160);
-      return screen('res ' + cls, `<div class="big">${ava(P.a)}</div><h1>${ok === 1 ? RIGHT[m.qi % 5] : ok === 0 ? WRONG[m.qi % 5] : 'Laiks beidzās'}</h1>
+      return screen('res ' + cls, `<div class="big">${ava(P.a)}</div><h1>${ok === 1 ? RIGHT[m.qi % 5] : ok === 0 ? (r[6] ? JOKE : WRONG)[m.qi % 5] : 'Laiks beidzās'}</h1>
         ${ok === 1 ? `<p class="gain">+${num(g)}</p>${streak >= 2 ? `<p class="tag">${streak} pareizas pēc kārtas</p>` : ''}` : `<p class="okt">Pareizi bija:<br><b>${esc(m.okt)}</b></p>`}
         <p class="pfact">${esc(m.f)}</p><div class="rank"><span><b>${rank}.</b> vieta no ${m.np}</span><span><b>${num(s)}</b> punkti</span></div>`);
     }
     if (m.ph === 'pause') {
-      screen('brk', `<div class="big">${ava(P.a)}</div><h1>Pauze!</h1><p>Nospēlēti ${m.qi + 1} no ${m.n} jautājumiem.</p>${r ? `<div class="rank"><span><b>${r[3]}.</b> vieta no ${m.np}</span><span><b>${num(r[2])}</b> punkti</span></div>` : ''}
+      screen('brk', `<div class="big">${ava(P.a)}</div><h1>Pauze!</h1><p>${m.rd ? `Nospēlēti ${m.rd[0]} raundi no ${m.rd[1]}.` : `Nospēlēti ${m.qi + 1} no ${m.n} jautājumiem.`}</p>${r ? `<div class="rank"><span><b>${r[3]}.</b> vieta no ${m.np}</span><span><b>${num(r[2])}</b> punkti</span></div>` : ''}
         <p class="safe">Telefonu vari droši aizslēgt. Tava vieta un punkti ir saglabāti. Kad spēle turpināsies, vienkārši atver to.</p><button class="btn pball">Met sniega piku!</button>`);
       buzz([60, 80, 60]); return balls();
     }
@@ -158,7 +163,7 @@
       if (!P.ans || !$('.pq')) {
         const t0 = performance.now() - (m.dur * 1000 - m.left);
         buzz(70);
-        screen('pq', `<div class="ptime"><i style="animation-duration:${m.dur}s;animation-delay:-${Math.max(0, m.dur * 1000 - m.left)}ms"></i></div><header><span class="tag">${m.qi + 1} no ${m.n}</span><h1>${esc(m.q)}</h1></header>
+        screen('pq', `<div class="ptime"><i style="animation-duration:${m.dur}s;animation-delay:-${Math.max(0, m.dur * 1000 - m.left)}ms"></i></div><header><span class="tag">${m.rd ? `${m.rd[0]}. raunds, ${m.rd[2]} no ${m.rd[3]}` : `${m.qi + 1} no ${m.n}`}</span><h1>${esc(m.q)}</h1></header>
           <div class="ppic">${m.im ? `<img src="img/${esc(m.im)}.webp" alt="">` : ava(m.m)}</div>
           <div class="pans">${m.a.map((a, i) => `<button class="ans a${i}" data-c="${i}">${SYM.a[i]}<span>${esc(a)}</span></button>`).join('')}</div><p class="pnote" role="status">Ātrāk atbildēsi, vairāk punktu!</p>`);
         $('.pans').onclick = (e) => {

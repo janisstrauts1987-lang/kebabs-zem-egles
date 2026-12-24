@@ -44,7 +44,7 @@
   function home(msg) {
     role('home'); document.body.dataset.ph = 'home';
     const old = games(), me = read('kze.istaba'), app = $('#app'); app.onclick = null;
-    const how = (s) => `${s.qs?.length && s.qi >= 0 ? `${s.qi + 1}. jautājums no ${s.qs.length}, ` : ''}${s.pl.length} ${s.pl.length % 10 === 1 && s.pl.length % 100 !== 11 ? 'spēlētājs' : 'spēlētāji'}`;
+    const how = (s) => `${s.qs?.length && s.qi >= 0 ? `${s.per ? `${Math.floor(s.qi / s.per) + 1}. raunds no ${Math.ceil(s.qs.length / s.per)}` : `${s.qi + 1}. jautājums no ${s.qs.length}`}, ` : ''}${s.pl.length} ${s.pl.length % 10 === 1 && s.pl.length % 100 !== 11 ? 'spēlētājs' : 'spēlētāji'}`;
     app.innerHTML = `<section class="home"><div class="brand"><img class="logo" src="img/logo.svg" alt="Kebabs zem egles"><p>Ziemassvētku viktorīna visai kompānijai. Jautājumi uz lielā ekrāna, atbildes telefonā.</p></div>
       <img class="hero" src="img/varonis.svg" alt="Kebaba iesms kā Ziemassvētku egle, meistars ar šķērēm un lācis ar dāvanām">
       <div class="acts"><form class="card" id="kods"><h2>Spēlēt telefonā</h2>${me?.in ? `<button class="btn back" type="button" id="atpakal">Atgriezties spēlē ${esc(me.code)}<small>${esc(me.n)}, tava vieta ir saglabāta</small></button>` : ''}<label for="code">${me?.in ? 'Vai cits spēles kods' : 'Spēles kods no lielā ekrāna'}</label><div class="codein"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="K7M2"><button class="btn${me?.in ? ' light' : ''}">Pievienoties</button></div><p class="err" role="alert">${esc(msg || '')}</p></form>

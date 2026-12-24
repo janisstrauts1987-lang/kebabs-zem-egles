@@ -10,16 +10,24 @@
   const PACKS = () => [
     { id: 'labakie', n: '10 labākie ar bildēm', m: 'azis', q: data().best },
     { id: 'mikslis', n: 'Mikslis: 20', m: 'duelants', mix: 20 },
-    { id: 'mikslis70', n: 'Mikslis: 70', m: 'faraons', mix: 70 },
+    { id: 'mikslis70', n: 'Mikslis: 70', m: 'faraons', mix: 70, per: 10 },
     { id: 'visi', n: `Visi ${total()} jautājumi`, m: 'profesors', mix: total() },
     ...data().packs,
   ];
   const themeOf = (id) => data().packs.find((p) => p.id === id);
   const pack = () => PACKS().find((p) => p.id === H.pack) || PACKS()[0];
 
+  // Vispirms ņem jautājumus, kas šajā datorā vēl nav spēlēti, lai otrajā spēlē tie neatkārtojas
+  const qkey = (q) => { let h = 7; for (const c of q.q) h = (h * 31 + c.charCodeAt(0)) | 0; return h.toString(36); };
+  const seen = () => { try { return JSON.parse(localStorage.getItem('kze.bija')) || []; } catch { return []; } };
+  function unseen(x) { const s = new Set(seen()); return shuffle(x.q).sort((a, b) => s.has(qkey(a)) - s.has(qkey(b))).map((q) => ({ ...q, t: x.id })); }
+  // „Mikslis: 70” ir 7 raundi: katram sava tēma un 10 jautājumi
+  const rounds = (per) => data().packs.flatMap((x) => shuffle(unseen(x).slice(0, per)));
+  const roundNow = () => (H.per && H.qs[H.qi] ? { i: Math.floor(H.qi / H.per) + 1, n: Math.ceil(H.qs.length / H.per), k: (H.qi % H.per) + 1, th: themeOf(H.qs[H.qi].t) } : null);
+  const roundEnds = () => !!H.per && (H.qi + 1) % H.per === 0;
   // Mikslis iet pa apļiem: katrā aplī pa jautājumam no katras tēmas, tāpēc arī agrāk pabeigta spēle ir raiba
   function mix(n) {
-    const left = data().packs.map((x) => shuffle(x.q).map((q) => ({ ...q, t: x.id }))), out = [];
+    const left = data().packs.map((x) => unseen(x).reverse()), out = [];
     while (out.length < n && left.some((x) => x.length)) {
       const round = shuffle(left.filter((x) => x.length));
       if (round.length > 1 && round[0][0].t === out[out.length - 1]?.t) round.push(round.shift());
@@ -32,15 +40,15 @@
   const breakDue = () => H.qi >= 0 && (H.qi + 1) % EVERY === 0 && H.qi + 1 < H.qs.length;
   function about() {                                                          // cik jautājumu un cik ilgi, aptuveni
     const p = pack(), n = p.mix || p.q.length, m = (n * (20 + H.time * 0.7)) / 60, r = m < 10 ? Math.round(m) : Math.round(m / 5) * 5, h = Math.floor(r / 60);
-    return `${p.id === 'mikslis70' ? 'Pa 10 no katras tēmas' : `${n} jautājumi`}, ${pauses(n) ? `${pauses(n)} ${vsk(pauses(n), 'pauze', 'pauzes')}, ` : ''}apmēram ${h ? `${h} h${r % 60 ? ` ${r % 60} min` : ''}` : `${r} min`}`;
+    return `${p.per ? `${n / p.per} raundi pa ${p.per} jautājumiem` : `${n} jautājumi`}, ${pauses(n) ? `${pauses(n)} ${vsk(pauses(n), 'pauze', 'pauzes')}, ` : ''}apmēram ${h ? `${h} h${r % 60 ? ` ${r % 60} min` : ''}` : `${r} min`}`;
   }
   function questions() {
     const p = pack();
-    const list = p.mix ? mix(p.mix) : p.q.map((q) => ({ ...q, t: q.t || p.id }));
+    const list = p.per ? rounds(p.per) : p.mix ? mix(p.mix) : p.q.map((q) => ({ ...q, t: q.t || p.id }));
     return list.map((q) => {
       if (q.k) return q;
       const order = shuffle([0, 1, 2, 3]);
-      return { ...q, a: order.map((i) => q.a[i]), ok: order.indexOf(q.ok) };
+      return { ...q, a: order.map((i) => q.a[i]), ok: order.indexOf(q.ok), j: order.indexOf(q.j) };
     });
   }
 
@@ -52,12 +60,13 @@
     const q = H.qs[H.qi];
     if (H.ph === 'lobby') m.pl = list().map((p) => [p.id, p.n, p.a]);
     if (H.ph !== 'lobby' && q) Object.assign(m, { qi: H.qi, n: H.qs.length });
+    const rd = q && roundNow(); if (rd && H.ph !== 'lobby') m.rd = [rd.i, rd.n, rd.k, H.per, rd.th.n, rd.th.m];
     if (H.ph === 'get') Object.assign(m, { q: q.q, th: themeOf(q.t)?.n, left: Math.max(0, H.until - Date.now()) });
     if (H.ph === 'q') Object.assign(m, { q: q.q, a: q.a, im: q.i || 0, m: themeOf(q.t)?.m, dur: H.dur, left: Math.max(0, H.until - Date.now()), got: [...H.ans.keys()], u: H.run });
     if (H.ph === 'rev' || H.ph === 'top') Object.assign(m, { okt: q.a[q.ok], oki: q.ok, f: q.f });
-    if (['rev', 'top', 'pause', 'end'].includes(H.ph)) {
+    if (['rev', 'top', 'pause', 'round', 'end'].includes(H.ph)) {
       m.np = H.pl.size; m.r = {};
-      ranked().forEach((p, i) => { if (!p.man && !(p.j === H.qi && ['rev', 'top'].includes(H.ph) && !H.ans.has(p.id))) m.r[p.id] = [p.last.ok, p.last.g, p.s, i + 1, p.st, p.right]; });
+      ranked().forEach((p, i) => { if (!p.man && !(p.j === H.qi && ['rev', 'top'].includes(H.ph) && !H.ans.has(p.id))) m.r[p.id] = [p.last.ok, p.last.g, p.s, i + 1, p.st, p.right, p.last.j ? 1 : 0]; });
     }
     if (H.ph === 'end') { m.n = H.qs.length; m.aw = H.aw?.map((x) => [x.id, x.t]) || []; }
     return m;
@@ -136,15 +145,22 @@
   function go(ph) { calm(); if (H.ph !== ph) document.querySelectorAll('.ball,.splat').forEach((x) => { x.remove(); balls = 0; }); H.ph = ph; draw(); push(true); save(); }
   function start() {
     Snd.init();
-    H.qs = questions(); H.qi = -1; H.aw = []; H.run = KZE.rnd(5);
-    for (const p of H.pl.values()) Object.assign(p, { s: 0, ms: 0, st: 0, best: 0, right: 0, last: { ok: -1, g: 0 } });
+    H.qs = questions(); H.per = pack().per || 0; H.qi = -1; H.aw = []; H.run = KZE.rnd(5);
+    for (const p of H.pl.values()) Object.assign(p, { s: 0, ms: 0, st: 0, best: 0, right: 0, jk: 0, r0: 0, last: { ok: -1, g: 0 } });
     keepAwake(); next();
   }
   function next() {
     if (H.qi + 1 >= H.qs.length) return finish();
     if (H.ph === 'top' && breakDue()) return rest();
-    H.qi++; ask();
+    H.qi++; begin();
   }
+  // Raunda sākumā vispirms pasaka, par ko tas būs
+  function begin() {
+    if (!H.per || H.qi % H.per) return ask();
+    for (const p of H.pl.values()) p.r0 = p.s;
+    Snd.stop(); go('round'); Snd.tada(); autoGo(8000);
+  }
+  function autoGo(ms) { const f = { rev: board, top: next, round: ask }[H.ph]; if (H.auto && f) later(() => { if (H.auto) f(); }, ms); }
   function rest() { H.restAt = Date.now(); Snd.stop(); go('pause'); Snd.tada(); }        // turpina tikai vadītājs, arī ar autopilotu
   function ask() {
     unhold();
@@ -167,14 +183,15 @@
     Snd.stop(); Snd.gong(); later(Snd.tada, 650);
     for (const p of H.pl.values()) {
       if (p.man) { p.last = { ok: 0, g: 0 }; continue; }
-      const a = H.ans.get(p.id);
+      const a = H.ans.get(p.id), joke = a && a.c === q.j; if (joke) p.jk = (p.jk || 0) + 1;
       if (a && a.c === q.ok) {
         p.st++; p.best = Math.max(p.best, p.st); p.right++; p.ms += a.ms;
         const g = Math.round((500 + 500 * (1 - a.ms / (H.dur * 1000))) / 10) * 10 + Math.min(300, (p.st - 1) * 100);
         p.s += g; p.last = { ok: 1, g };
-      } else { p.st = 0; p.ms += H.dur * 1000; p.last = { ok: a ? 0 : -1, g: 0 }; }
+      } else { p.st = 0; p.ms += H.dur * 1000; p.last = { ok: a ? 0 : -1, g: 0, j: joke ? 1 : 0 }; }
     }
-    go('rev'); if (H.auto) later(board, 11000);
+    try { localStorage.setItem('kze.bija', JSON.stringify([...seen().filter((k) => k !== qkey(q)), qkey(q)].slice(-130))); } catch {}
+    go('rev'); autoGo(11000);
   }
   // Dators palicis bez interneta: neviens nevar atbildēt, tāpēc spēle pagaida un to pašu jautājumu uzdod vēlreiz
   function netChange() {
@@ -199,7 +216,7 @@
   function board() {
     if (H.ph !== 'rev') return;
     if (H.qi + 1 >= H.qs.length) return finish();
-    go('top'); if (H.auto) later(next, 6500);
+    go('top'); autoGo(6500);
   }
   function finish() {
     const all = ranked(), aw = [];
@@ -207,6 +224,8 @@
     const row = all.filter((p) => p.best >= 3).sort((a, b) => b.best - a.best)[0];
     if (fast) aw.push({ id: fast.id, t: 'Zibens pirksts', d: 'Ātrākais no visiem' });
     if (row) aw.push({ id: row.id, t: 'Nepielūdzamais', d: `${row.best} pareizas pēc kārtas` });
+    const joker = all.filter((p) => p.jk >= 2).sort((a, b) => b.jk - a.jk)[0];
+    if (joker) aw.push({ id: joker.id, t: 'Jokupēteris', d: `${joker.jk} ${vsk(joker.jk, 'reizi', 'reizes')} noticēja jokam` });
     if (all.length >= 4) aw.push({ id: all.at(-1).id, t: 'Mierinājuma kebabs', d: 'Galvenais ir piedalīties' });
     H.aw = aw;
     Snd.stop(); go('end'); Snd.drums(3.9); if (all[2]) later(Snd.kase, 1300); if (all[1]) later(Snd.kase, 2600); later(() => { Snd.fanfare(); confetti(); }, 4100); later(Snd.kase, 4900); later(Snd.lobby, 9000);
@@ -218,7 +237,8 @@
     if (H.ph === 'q') return reveal();
     if (H.ph === 'rev') return board();
     if (H.ph === 'top') return next();
-    if (H.ph === 'pause') { H.qi++; return ask(); }
+    if (H.ph === 'pause') { H.qi++; return begin(); }
+    if (H.ph === 'round') return ask();
     if (H.ph === 'end') return again();
   }
   function again() { H.qs = []; H.qi = -1; H.ans = new Map(); go('lobby'); Snd.stop(); Snd.lobby(); }
@@ -244,7 +264,7 @@
 
   function draw() {
     document.body.dataset.ph = H.ph;
-    ({ lobby: drawLobby, get: drawGet, q: drawQ, rev: drawRev, top: drawTop, pause: drawPause, end: drawEnd })[H.ph]();
+    ({ lobby: drawLobby, round: drawRound, get: drawGet, q: drawQ, rev: drawRev, top: drawTop, pause: drawPause, end: drawEnd })[H.ph]();
     drawNet(); drawSleep();
   }
   function drawNet() {
@@ -283,10 +303,19 @@
     $('.next')?.classList.toggle('ready', all.length > 0);
   }
 
-  const head = (q) => `<header class="qhead"><span class="tag">${H.qi + 1} no ${H.qs.length}</span><h1>${esc(q.q)}</h1><span class="tag th">${esc(themeOf(q.t)?.n || '')}</span></header>`;
+  // Raunda pieteikums: numurs, tēma, cik jautājumu un ceļš cauri visiem raundiem
+  function drawRound() {
+    const r = roundNow(), t = [...Array(r.n)].map((_, i) => themeOf(H.qs[i * H.per].t));
+    app.innerHTML = `<section class="round"><canvas class="snow"></canvas><div class="rin"><p class="rnr">${r.i}. raunds no ${r.n}</p>
+      <div class="rth"><div class="rays"></div>${ava(r.th.m)}</div><h1>${esc(r.th.n)}</h1><p class="rsub">${esc(r.th.s || '')}</p><p class="rq">${Math.min(H.per, H.qs.length - H.qi)} jautājumi</p><p class="nap"></p>
+      <ol class="path">${t.map((x, i) => `<li class="${i + 1 < r.i ? 'was' : i + 1 === r.i ? 'now' : ''}">${ava(x.m)}<span>${esc(x.n)}</span></li>`).join('')}</ol></div>${bar('Sākt raundu')}</section>`;
+    snow($('.snow'));
+  }
+  const count = () => { const r = roundNow(); return r ? `${r.i}. raunds, ${r.k} no ${H.per}` : `${H.qi + 1} no ${H.qs.length}`; };
+  const head = (q) => `<header class="qhead"><span class="tag">${count()}</span><h1>${esc(q.q)}</h1><span class="tag th">${esc(themeOf(q.t)?.n || '')}</span></header>`;
   function drawGet() {
     const q = H.qs[H.qi], th = themeOf(q.t);
-    app.innerHTML = `<section class="get"><div class="intro">${ava(th?.m || 'azis')}<p class="tag">${H.qi + 1}. jautājums no ${H.qs.length}</p><h1>${esc(q.q)}</h1><p class="theme">${esc(th?.n || '')}</p>
+    app.innerHTML = `<section class="get"><div class="intro">${ava(th?.m || 'azis')}<p class="tag">${roundNow() ? `${roundNow().i}. raunds, ${roundNow().k}. jautājums no ${H.per}` : `${H.qi + 1}. jautājums no ${H.qs.length}`}</p><h1>${esc(q.q)}</h1><p class="theme">${esc(th?.n || '')}</p>
       <div class="load" style="--d:${H.until - Date.now()}ms"><i></i></div></div>${bar('Uzreiz pie atbildēm')}</section>`;
     if (q.i) new Image().src = `img/${q.i}.webp`;
   }
@@ -348,11 +377,11 @@
     m.innerHTML = men.length ? `<p>Kurš bez telefona uzminēja?</p>${men.map((p) => `<button data-man="${p.id}" aria-pressed="${p.last.ok === 1}">${ava(p.a)}${esc(p.n)}${p.last.ok === 1 ? ' ✓' : ''}</button>`).join('')}` : '';
   }
   function drawTop() {
-    const last = H.qi + 2 === H.qs.length;
+    const last = H.qi + 2 === H.qs.length, r = roundNow(), over = roundEnds(), top = over ? ranked().sort((a, b) => (b.s - (b.r0 || 0)) - (a.s - (a.r0 || 0)))[0] : null, got = top ? top.s - (top.r0 || 0) : 0;
     const now = ranked(), before = [...now].sort((a, b) => (b.s - b.last.g) - (a.s - a.last.g) || a.t - b.t), show = now.slice(0, 7), max = Math.max(1, now[0]?.s || 1);
-    app.innerHTML = `<section class="board"><h1>${last ? 'Pirms pēdējā jautājuma' : 'Kurš ir priekšā?'}</h1><ol>${show.map((p, i) => `<li data-id="${p.id}" style="--from:${Math.max(-7, Math.min(7, before.indexOf(p) - i))};--w:${(p.s / max * 100).toFixed(1)}%;--w0:${((p.s - p.last.g) / max * 100).toFixed(1)}%">
+    app.innerHTML = `<section class="board"><header><h1>${last ? 'Pirms pēdējā jautājuma' : over ? `Pēc ${r.i}. raunda` : 'Kurš ir priekšā?'}</h1>${got > 0 ? `<p class="rbest">Raunda uzvara: ${ava(top.a, list().indexOf(top))}<span><b>${esc(top.n)}</b>, ${num(got)} punkti</span></p>` : ''}</header><ol>${show.map((p, i) => `<li data-id="${p.id}" style="--from:${Math.max(-7, Math.min(7, before.indexOf(p) - i))};--w:${(p.s / max * 100).toFixed(1)}%;--w0:${((p.s - p.last.g) / max * 100).toFixed(1)}%">
       <i>${i + 1}</i>${ava(p.a, list().indexOf(p))}<span class="line"><b>${esc(p.n)}${p.st >= 3 ? `<span class="hot">${p.st} pēc kārtas</span>` : ''}${last && i < 3 ? `<span class="hot eur">${eur(BALVAS[i])}</span>` : ''}</b><u></u></span><strong data-to="${p.s}" data-from="${p.s - p.last.g}">${num(p.s - p.last.g)}</strong></li>`).join('')}</ol>
-      ${now.length > 7 ? `<p class="rest">un vēl ${now.length - 7} ${vsk(now.length - 7, 'spēlētājs', 'spēlētāji')} elpo pakausī</p>` : ''}${bar(breakDue() ? 'Uz pauzi' : 'Nākamais jautājums')}</section>`;
+      ${now.length > 7 ? `<p class="rest">un vēl ${now.length - 7} ${vsk(now.length - 7, 'spēlētājs', 'spēlētāji')} elpo pakausī</p>` : ''}${bar(breakDue() ? 'Uz pauzi' : over ? `Uz ${r.i + 1}. raundu` : 'Nākamais jautājums')}</section>`;
     const t0 = performance.now() + 500, cells = [...document.querySelectorAll('.board strong')];
     const run = (t) => { const k = Math.min(1, Math.max(0, (t - t0) / 900)); cells.forEach((c) => (c.textContent = num(+c.dataset.from + (c.dataset.to - c.dataset.from) * k))); if (k < 1 && H?.ph === 'top') raf = requestAnimationFrame(run); };
     raf = requestAnimationFrame(run);
@@ -363,7 +392,7 @@
     const done = H.qi + 1, n = H.qs.length, k = done / EVERY - 1, lastOne = n - done <= EVERY && pauses(n) > 1, [t, d] = lastOne ? REST[2] : REST[k % 2], all = ranked();
     app.innerHTML = `<section class="pause"><canvas class="snow"></canvas>
       <div class="rest-l"><h1>${t}</h1><p>${d}</p><div class="art"><img class="hero" src="img/varonis.svg" alt=""></div>
-        <div class="prog" style="--k:${(done / n * 100).toFixed(2)}%"><i></i>${[...Array(pauses(n))].map((_, i) => `<u style="left:${((i + 1) * EVERY / n * 100).toFixed(2)}%"></u>`).join('')}</div><p class="left">Nospēlēti ${done} no ${n}, vēl ${n - done}</p></div>
+        <div class="prog" style="--k:${(done / n * 100).toFixed(2)}%"><i></i>${[...Array(H.per ? Math.ceil(n / H.per) - 1 : pauses(n))].map((_, i) => `<u style="left:${((i + 1) * (H.per || EVERY) / n * 100).toFixed(2)}%"></u>`).join('')}</div><p class="left">${H.per ? `Nospēlēti ${done / H.per} raundi no ${n / H.per}. Pēc pauzes: ${esc(themeOf(H.qs[done].t)?.n || '')}` : `Nospēlēti ${done} no ${n}, vēl ${n - done}`}</p></div>
       <div class="rest-r card"><h2>Ja spēle beigtos tagad</h2><ol>${all.slice(0, 3).map((p, i) => `<li class="z${i + 1}"><i>${i + 1}.</i>${ava(p.a, list().indexOf(p))}<span><b>${esc(p.n)}</b><small>${num(p.s)} punkti</small></span><strong>${eur(BALVAS[i])}</strong></li>`).join('')}</ol>
         <p class="long">Pauze ilgst <b class="mmss">0:00</b></p></div>
       <div class="who card"><h2><span class="count"></span></h2><ul class="players"></ul></div>
@@ -454,7 +483,7 @@
     if (what === 'next') advance();
     if (what === 'mute') { H.mute = !H.mute; Snd.mute(H.mute); document.querySelectorAll('[data-do=mute]').forEach((b) => (b.innerHTML = H.mute ? SYM.mute : SYM.sound)); save(); }
     if (what === 'full') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
-    if (what === 'auto') { H.auto = !H.auto; const b = $('[data-do=auto]'); b.classList.toggle('on', H.auto); b.setAttribute('aria-pressed', H.auto); if (H.auto && H.ph === 'rev') later(board, 6000); if (H.auto && H.ph === 'top') later(next, 4000); save(); }
+    if (what === 'auto') { H.auto = !H.auto; const b = $('[data-do=auto]'); b.classList.toggle('on', H.auto); b.setAttribute('aria-pressed', H.auto); autoGo(5000); save(); }
     if (what === 'copy') { const b = $('[data-do=copy]'); navigator.clipboard?.writeText(link()).then(() => { b.textContent = 'Nokopēts!'; setTimeout(() => (b.textContent = 'Kopēt saiti'), 1800); }).catch(() => { b.textContent = link(); }); }
     if (what === 'quit') {
       if (H.ph !== 'lobby' && H.ph !== 'end') return askStop();
@@ -524,7 +553,7 @@
     save(); keepAwake();
     room = await KZE.Room.open(H.code, 'host', receive, netChange);
     if (!H) return;
-    if (s && H.ph === 'get') ask();
+    if (s && H.ph === 'get') ask(); else autoGo(6000);
     let last = Date.now();
     stopBeat?.(); stopBeat = ticker(() => {
       if (!H || !room) return;
